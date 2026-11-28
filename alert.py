@@ -3,12 +3,11 @@ import os
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
-CHAT_ID = os.environ.get("CHAT_ID", "")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+CHAT_ID = os.environ.get("CHAT_ID", "").strip()
 
-TARGET_LOW_USD = 2600    # দাম এর নিচে নামলে মেসেজ আসবে
-TARGET_HIGH_USD = 2800   # দাম এর ওপরে উঠলে মেসেজ আসবে
 STATE_FILE = "state.json"
+LIVE_CHART_URL = "https://hossain895785-lgtm.github.io/gold-alert-bot/"
 
 
 def fetch_json(url):
@@ -33,7 +32,7 @@ def get_gold_data():
         usd_per_gram = usd_per_ounce / 31.1035
         bdt_per_vori = round(usd_per_gram * 11.664 * usd_to_bdt)
 
-        return usd_per_ounce, bdt_per_vori
+        return round(usd_per_ounce, 2), bdt_per_vori, round(usd_to_bdt, 2)
     except Exception as e:
         print("Error fetching gold price:", e)
         return None
@@ -42,7 +41,7 @@ def get_gold_data():
 def send_telegram_message(text):
     if not BOT_TOKEN or not CHAT_ID:
         print("BOT_TOKEN or CHAT_ID missing.")
-        return
+        return False
 
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     data = json.dumps({
@@ -57,22 +56,28 @@ def send_telegram_message(text):
         headers={"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
-        resp.read()
+        res = json.loads(resp.read().decode("utf-8"))
+        return bool(res.get("ok"))
 
 
 def load_state():
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
-                return json.load(f).get("alert_state", "NORMAL")
+                data = json.load(f)
+                return data.get("last_price_usd")
         except Exception:
             pass
-    return "NORMAL"
+    return None
 
 
-def save_state(state):
+def save_state(price_usd, bdt_per_vori):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump({"alert_state": state}, f)
+        json.dump({
+            "last_price_usd": price_usd,
+            "last_bdt_per_vori": bdt_per_vori,
+            "updated_at": dhaka_time()
+        }, f, ensure_ascii=False, indent=2)
 
 
 def dhaka_time():
@@ -85,33 +90,45 @@ def main():
     if not gold_data:
         return
 
-    usd_per_ounce, bdt_per_vori = gold_data
-    last_state = load_state()
+    usd_per_ounce, bdt_per_vori, usd_to_bdt = gold_data
+    last_price = load_state()
 
-    if usd_per_ounce <= TARGET_LOW_USD and last_state != "LOW_SENT":
+    # প্রথমবার রান করলে বর্তমান দাম সেভ করে রাখবে
+    if last_price is None:
+        save_state(usd_per_ounce, bdt_per_vori)
+        print(f"Initial price saved: ${usd_per_ounce}")
+        return
+
+    last_price = float(last_price)
+
+    if usd_per_ounce > last_price:
+        diff = round(usd_per_ounce - last_price, 2)
         msg = (
-            f"📉 *GOLD PRICE DROP ALERT!*\n\n"
-            f"💰 স্পট গোল্ড: *${usd_per_ounce:.2f}* / আউন্স\n"
-            f"🇧🇩 আনুমানিক ভরি: *৳{bdt_per_vori:,}* (২৪ ক্যারেট সমতুল্য)\n"
-            f"🎯 লো-টার্গেট: ${TARGET_LOW_USD}\n"
+            f"📈 *GOLD PRICE INCREASED!*\n\n"
+            f"🔺 বৃদ্ধি: *+${diff:.2f}* (আগে ছিল: *${last_price:.2f}*)\n"
+            f"💰 বর্তমান স্পট গোল্ড: *${usd_per_ounce:.2f}* / আউন্স\n"
+            f"🇧🇩 আনুমানিক ভরি: *৳{bdt_per_vori:,}* (২৪K • 1 USD = ৳{usd_to_bdt})\n"
+            f"📊 লাইভ মার্কেট চার্ট: [এখানে দেখুন]({LIVE_CHART_URL})\n"
             f"⏰ সময়: {dhaka_time()}"
         )
-        send_telegram_message(msg)
-        save_state("LOW_SENT")
+        if send_telegram_message(msg):
+            save_state(usd_per_ounce, bdt_per_vori)
 
-    elif usd_per_ounce >= TARGET_HIGH_USD and last_state != "HIGH_SENT":
+    elif usd_per_ounce < last_price:
+        diff = round(last_price - usd_per_ounce, 2)
         msg = (
-            f"📈 *GOLD PRICE PUMP ALERT!*\n\n"
-            f"💰 স্পট গোল্ড: *${usd_per_ounce:.2f}* / আউন্স\n"
-            f"🇧🇩 আনুমানিক ভরি: *৳{bdt_per_vori:,}* (২৪ ক্যারেট সমতুল্য)\n"
-            f"🎯 হাই-টার্গেট: ${TARGET_HIGH_USD}\n"
+            f"📉 *GOLD PRICE DECREASED!*\n\n"
+            f"🔻 হ্রাস: *-${diff:.2f}* (আগে ছিল: *${last_price:.2f}*)\n"
+            f"💰 বর্তমান স্পট গোল্ড: *${usd_per_ounce:.2f}* / আউন্স\n"
+            f"🇧🇩 আনুমানিক ভরি: *৳{bdt_per_vori:,}* (২৪K • 1 USD = ৳{usd_to_bdt})\n"
+            f"📊 লাইভ মার্কেট চার্ট: [এখানে দেখুন]({LIVE_CHART_URL})\n"
             f"⏰ সময়: {dhaka_time()}"
         )
-        send_telegram_message(msg)
-        save_state("HIGH_SENT")
+        if send_telegram_message(msg):
+            save_state(usd_per_ounce, bdt_per_vori)
 
-    elif TARGET_LOW_USD < usd_per_ounce < TARGET_HIGH_USD and last_state != "NORMAL":
-        save_state("NORMAL")
+    else:
+        print("Price unchanged. No message sent.")
 
 
 if __name__ == "__main__":
