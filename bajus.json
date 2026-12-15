@@ -1,21 +1,21 @@
 {
   "source": "https://www.goldr.org/",
-  "updated_at": "11 Dec 2026, 02:59 AM",
+  "updated_at": "15 Dec 2026, 09:26 PM",
   "rates": {
     "22 Karat": {
-      "bdt": 17955.0,
-      "usd": 144.28
+      "bdt": 17730.0,
+      "usd": 142.07
     },
     "21 Karat": {
-      "bdt": 17145.0,
-      "usd": 137.77
+      "bdt": 16930.0,
+      "usd": 135.66
     },
     "18 Karat": {
-      "bdt": 14730.0,
-      "usd": 118.36
+      "bdt": 14545.0,
+      "usd": 116.55
     },
     "Traditional": {
-      "bdt": 12005.0,
+      "bdt": 11850.0,
       "usd": 0.0
     }
   }
